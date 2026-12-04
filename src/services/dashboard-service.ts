@@ -79,17 +79,11 @@ function formatTime(date: string): string {
   return Number.isNaN(parsed.getTime()) ? '--.--' : timeFormatter.format(parsed).replace(':', '.');
 }
 
-/** Rentang hari ini dalam WIB, dikirim sebagai UTC ISO agar cocok dengan timestamp DB. */
-function todayRangeWib(): { start: string; end: string } {
-  const now = new Date();
-  const wib = new Date(now.getTime() + 7 * 60 * 60 * 1000);
-  const start = new Date(
-    Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth(), wib.getUTCDate()) - 7 * 60 * 60 * 1000,
-  );
-  return {
-    start: start.toISOString(),
-    end: new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1).toISOString(),
-  };
+export type DashboardDateRange = { start: string; end: string };
+
+export function todayRangeWib(): DashboardDateRange {
+  const today = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return { start: today, end: today };
 }
 
 function toLabel(value: string): TripLabel {
@@ -100,13 +94,13 @@ function sumEmission(items: Array<{ emissionKg: number }>): number {
   return items.reduce((total, item) => total + item.emissionKg, 0);
 }
 
-export async function getDashboardSummary(): Promise<DashboardSummary> {
-  const range = todayRangeWib();
+export async function getDashboardSummary(range = todayRangeWib(), signal?: AbortSignal): Promise<DashboardSummary> {
+  // Tanggal yang dipilih mencakup satu hari penuh di WIB. API menerima timestamp UTC.
   const params = new URLSearchParams({
-    start_date: range.start,
-    end_date: range.end,
+    start_date: new Date(`${range.start}T00:00:00.000+07:00`).toISOString(),
+    end_date: new Date(`${range.end}T23:59:59.999+07:00`).toISOString(),
   });
-  const result = await api<ApiResponse>(`/api/dashboard/aggregate?${params.toString()}`);
+  const result = await api<ApiResponse>(`/api/dashboard/aggregate?${params.toString()}`, { signal });
   const summary = result.summary;
 
   const facultyDistribution = (summary.breakdown_by_faculty ?? []).map((faculty) => ({
