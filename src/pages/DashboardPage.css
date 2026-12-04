@@ -21,6 +21,14 @@
   gap: 24px;
 }
 
+.dash__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
 .dash__heading {
   display: flex;
   flex-direction: column;
@@ -40,6 +48,57 @@
   margin: 0;
   font-size: 14px;
   color: var(--brand-gray-dark);
+}
+
+.dash-filter {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.dash-filter label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--brand-gray-dark);
+}
+
+.dash-filter input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--brand-border);
+  border-radius: 4px;
+  background: var(--brand-white);
+  color: var(--brand-text);
+  font: inherit;
+}
+
+.dash-filter .btn {
+  width: auto;
+  min-height: 44px;
+  padding: 0 12px;
+}
+
+.dash-filter input:focus-visible,
+.dash-filter .btn:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
+.dash-peak {
+  display: grid;
+  gap: 4px;
+  color: var(--brand-primary-dark);
+  font-size: 11px;
+  text-align: right;
+}
+
+.dash-peak strong {
+  font-size: 12px;
 }
 
 .dash__state,

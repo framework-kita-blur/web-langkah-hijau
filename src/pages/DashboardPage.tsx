@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Area,
@@ -8,22 +8,26 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  Rectangle,
   ResponsiveContainer,
   Tooltip,
   XAxis,
+  type BarShapeProps,
 } from 'recharts';
 
 import { AppHeader } from '@/components/AppHeader';
+import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { SparkleIcon, TrendIcon } from '@/components/dashboard-icons';
-import type { DashboardSummary } from '@/data/mock';
-import { getDashboardSummary } from '@/services/dashboard-service';
+import type { DashboardSummary, PeakHourPoint } from '@/data/mock';
+import { getDashboardSummary, todayRangeWib, type DashboardDateRange } from '@/services/dashboard-service';
 import { brand, chartColors } from '@/theme';
 import './DashboardPage.css';
 
 const nf0 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const nf2 = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dateFormatter = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' });
 
 const axisTick = { fontSize: 10, fill: brand.grayDark } as const;
 const tooltipStyle = { fontSize: 12, borderRadius: 4, border: `1px solid ${brand.border}` } as const;
@@ -45,47 +49,98 @@ function CardHead({ title, subtitle, right }: { title: string; subtitle?: string
 }
 
 export function DashboardPage() {
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [range, setRange] = useState(todayRangeWib);
+  const [summary, setSummary] = useState<{ data: DashboardSummary; range: DashboardDateRange } | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [dateError, setDateError] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    getDashboardSummary()
+    const controller = new AbortController();
+    getDashboardSummary(range, controller.signal)
       .then((data) => {
-        if (active) setSummary(data);
+        if (!controller.signal.aborted) setSummary({ data, range });
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : 'Gagal memuat data dashboard.');
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : 'Gagal memuat data dashboard.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [range]);
+
+  function applyRange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const start = String(form.get('start'));
+    const end = String(form.get('end'));
+    setDateError(end < start);
+    if (end < start) return;
+
+    setError(null);
+    setLoading(true);
+    setRange({ start, end });
+  }
+
+  const loadedRange = summary?.range;
 
   return (
     <div className="dash">
       <AppHeader />
 
       <main className="dash__main">
-        <div className="dash__heading">
-          <h1 className="dash__title">Ringkasan Emisi</h1>
-          <p className="dash__subtitle">Pantau jejak karbon organisasi Anda hari ini</p>
+        <div className="dash__toolbar">
+          <div className="dash__heading">
+            <h1 className="dash__title">Ringkasan Emisi</h1>
+            {loadedRange ? (
+              <p className="dash__subtitle" aria-live="polite">
+                Periode data: {dateFormatter.formatRange(
+                  new Date(`${loadedRange.start}T00:00:00+07:00`),
+                  new Date(`${loadedRange.end}T00:00:00+07:00`),
+                )} WIB
+              </p>
+            ) : null}
+          </div>
+
+          <form className="dash-filter" aria-label="Filter tanggal (WIB)" onSubmit={applyRange}>
+            <label>
+              Tanggal mulai
+              <input type="date" name="start" defaultValue={range.start} required onChange={() => setDateError(false)} />
+            </label>
+            <label>
+              Tanggal akhir
+              <input
+                type="date"
+                name="end"
+                defaultValue={range.end}
+                required
+                aria-invalid={dateError}
+                aria-describedby={dateError ? 'dash-date-error' : undefined}
+                onChange={() => setDateError(false)}
+              />
+            </label>
+            <Button type="submit" variant="outline" loading={loading}>Terapkan</Button>
+          </form>
         </div>
 
+        {dateError ? <p id="dash-date-error" className="dash__state" role="alert">Tanggal akhir tidak boleh lebih awal dari tanggal mulai.</p> : null}
         {error ? <p className="dash__state" role="alert">{error}</p> : null}
-        {!error && !summary ? (
+        {!summary && loading ? (
           <p className="dash__state" role="status" aria-live="polite">
             Memuat…
           </p>
         ) : null}
 
-        {summary ? <DashboardContent data={summary} /> : null}
+        {summary ? <DashboardContent data={summary.data} loading={loading} /> : null}
       </main>
     </div>
   );
 }
 
-function DashboardContent({ data }: { data: DashboardSummary }) {
+function DashboardContent({ data, loading }: { data: DashboardSummary; loading: boolean }) {
   const {
     totalEmissionKg,
     changePercent,
@@ -104,26 +159,31 @@ function DashboardContent({ data }: { data: DashboardSummary }) {
     recentTrips,
   } = data;
 
-  const lower = changePercent < 0;
+  const changeText = changePercent === 0
+    ? null
+    : `${nf1.format(Math.abs(changePercent))}% lebih ${changePercent < 0 ? 'rendah' : 'tinggi'} dari periode sebelumnya`;
   const rankMax = Math.max(topFaculty.emissionKg, ...topFaculties.map((f) => f.emissionKg));
   const ranks = [...topFaculties].sort((a, b) => b.emissionKg - a.emissionKg);
   const faculties = [...facultyDistribution].sort((a, b) => b.emissionKg - a.emissionKg);
   const facultyMax = Math.max(0, ...faculties.map((f) => f.emissionKg));
+  const peakHour = peakHours.reduce<PeakHourPoint | undefined>((peak, point) => {
+    if (point.trips <= 0) return peak;
+    if (!peak || point.trips > peak.trips || (point.trips === peak.trips && point.hour < peak.hour)) return point;
+    return peak;
+  }, undefined);
+  const peakHourLabel = peakHour?.hour.slice(0, 2);
 
   return (
-    <div className="dash__grid">
+    <div className="dash__grid" aria-busy={loading}>
       <Card className="dash__card dash__card--a">
         <div className="dash-total">
           <div>
-            <p className="dash-total__label">Total emisi hari ini</p>
+            <p className="dash-total__label">Total emisi periode terpilih</p>
             <p className="dash-total__value">
               <span className="dash-total__number">{nf1.format(totalEmissionKg)}</span>
               <span className="dash-total__unit">kg CO₂e</span>
             </p>
-            <p className="dash-total__delta">
-              <TrendIcon />
-              {nf1.format(Math.abs(changePercent))}% lebih {lower ? 'rendah' : 'tinggi'} dari kemarin
-            </p>
+            {changeText ? <p className="dash-total__delta"><TrendIcon />{changeText}</p> : null}
           </div>
           <div className="dash-total__spark">
             <div
@@ -209,7 +269,7 @@ function DashboardContent({ data }: { data: DashboardSummary }) {
       <Card className="dash__card dash__card--d">
         <CardHead
           title="Sebaran emisi per fakultas"
-          subtitle="kg CO₂e · periode hari ini"
+          subtitle="kg CO₂e · periode terpilih"
           right={
             <span className="dash-card__note">
               {facultyDistribution.length} fakultas · {nf1.format(facultyDistributionTotalKg)} kg
@@ -260,16 +320,36 @@ function DashboardContent({ data }: { data: DashboardSummary }) {
       </Card>
 
       <Card className="dash__card dash__card--f">
-        <CardHead title="Distribusi jam sibuk" subtitle="Jumlah perjalanan per jam · hari ini" />
-        <div className="dash-chart" role="img" aria-label="Jumlah perjalanan per jam sibuk hari ini">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={peakHours}>
-              <XAxis dataKey="hour" tick={axisTick} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(value) => `${nf0.format(Number(value))} perjalanan`} />
-              <Bar dataKey="trips" fill={chartColors[1]} radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        <CardHead
+          title="Distribusi jam sibuk"
+          subtitle="Jumlah perjalanan per jam · periode terpilih"
+          right={peakHour ? (
+            <div className="dash-peak">
+              <strong>Jam tersibuk</strong>
+              <span>{peakHourLabel}.00–{peakHourLabel}.59 WIB · {nf0.format(peakHour.trips)} perjalanan</span>
+            </div>
+          ) : null}
+        />
+        {peakHour ? (
+          <div className="dash-chart" role="img" aria-label="Jumlah perjalanan per jam pada periode terpilih">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={peakHours}>
+                <XAxis dataKey="hour" tick={axisTick} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={tooltipStyle} formatter={(value) => `${nf0.format(Number(value))} perjalanan`} />
+                <Bar
+                  dataKey="trips"
+                  name="Volume perjalanan"
+                  radius={[4, 4, 0, 0]}
+                  shape={(bar: BarShapeProps) => (
+                    <Rectangle {...bar} fill={bar.payload?.hour === peakHour.hour ? brand.primary : brand.lime} />
+                  )}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <p className="dash__empty dash-chart">Belum ada mobilitas yang tercatat pada periode ini.</p>
+        )}
       </Card>
 
       <Card className="dash__card dash__card--g">
@@ -311,13 +391,12 @@ function DashboardContent({ data }: { data: DashboardSummary }) {
         )}
       </Card>
 
-      <p className="dash-note">
-        <SparkleIcon />
-        <span>
-          Emisi hari ini {nf1.format(Math.abs(changePercent))}% lebih {lower ? 'rendah' : 'tinggi'} dari kemarin —
-          kontribusi terbesar dari {topFaculty.name}.
-        </span>
-      </p>
+      {topFaculty.emissionKg > 0 ? (
+        <p className="dash-note">
+          <SparkleIcon />
+          <span>{changeText ? `Emisi periode terpilih ${changeText}. ` : null}Kontribusi terbesar dari {topFaculty.name}.</span>
+        </p>
+      ) : null}
     </div>
   );
 }
