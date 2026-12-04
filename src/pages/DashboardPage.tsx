@@ -260,8 +260,8 @@ function DashboardContent({ data }: { data: DashboardSummary }) {
       </Card>
 
       <Card className="dash__card dash__card--f">
-        <CardHead title="Distribusi jam sibuk" subtitle="Rata-rata perjalanan per jam · 7 hari terakhir" />
-        <div className="dash-chart" role="img" aria-label="Rata-rata jumlah perjalanan per jam sibuk dalam 7 hari terakhir">
+        <CardHead title="Distribusi jam sibuk" subtitle="Jumlah perjalanan per jam · hari ini" />
+        <div className="dash-chart" role="img" aria-label="Jumlah perjalanan per jam sibuk hari ini">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={peakHours}>
               <XAxis dataKey="hour" tick={axisTick} axisLine={false} tickLine={false} />

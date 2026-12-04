@@ -11,10 +11,10 @@ const DashboardPage = lazy(() =>
 const TripsPage = lazy(() => import('@/pages/TripsPage').then((module) => ({ default: module.TripsPage })));
 
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { isLoading, isSignedIn } = useAuth();
+  const { isLoading, isSignedIn, user } = useAuth();
   // Tunggu pemulihan sesi; tanpa ini, hard-load/refresh langsung salah dialihkan ke /login.
   if (isLoading) return <p role="status">Memuat…</p>;
-  return isSignedIn ? children : <Navigate to="/login" replace />;
+  return isSignedIn && user?.role === 'Web' ? children : <Navigate to="/login" replace />;
 }
 
 function ProtectedPage({ children }: { children: ReactNode }) {
