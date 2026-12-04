@@ -35,6 +35,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Token kedaluwarsa/ditolak server: paksa kembali ke halaman login.
+  useEffect(() => {
+    const onUnauthorized = () => setUser(null);
+    window.addEventListener('langkah-hijau:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('langkah-hijau:unauthorized', onUnauthorized);
+  }, []);
+
   const signIn = useCallback(async (email: string, password: string, remember?: boolean) => {
     setUser(await authService.signIn(email, password, remember));
   }, []);
